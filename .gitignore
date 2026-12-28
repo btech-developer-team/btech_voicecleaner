@@ -1,0 +1,27 @@
+# Virtual environment (dibuat otomatis oleh skrip jalankan-*)
+venv-app/
+venv/
+.venv/
+
+# Folder kerja aplikasi
+/hasil/
+/sementara/
+
+# Cache Python & Gradio
+__pycache__/
+*.py[cod]
+.gradio/
+
+# Rahasia & konfigurasi lokal
+.env
+.claude/settings.local.json
+
+# Log
+*.log
+
+# Editor & sistem operasi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
