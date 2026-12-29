@@ -1,4 +1,4 @@
-"""Pengambil suara orang bicara - versi 17 (tanpa GPU).
+"""Pengambil suara orang bicara - versi 18 (tanpa GPU).
 
 Alur: ambil audio -> cari bagian bermusik -> pisahkan suara orang di bagian itu (Demucs)
 -> redam ketikan dan noise (RNNoise) -> deteksi ucapan (Silero VAD) -> buang jeda
@@ -39,7 +39,7 @@ CONTEXT = 2      # detik tambahan di tepi blok agar sambungan halus
 CORES = os.cpu_count() or 4
 WORKERS = max(1, min(5, CORES // 3))   # pekerjaan paralel di CPU
 _model = None
-VERSI = 17
+VERSI = 18
 MUSIC_AUTO, MUSIC_ALWAYS, MUSIC_OFF = "Otomatis", "Selalu bersihkan", "Tidak ada musik"
 FILTER_ISLAMI = "Aamiin, salam, sholawat"
 FILTER_KASAR = "Kata kasar"
@@ -765,9 +765,48 @@ def read_ticks(table):
     return {int(float(row[1])): not is_yes(row[0]) for row in table if str(row[1]).strip()}
 
 
+def remember(jobs, table):
+    """Samakan centang di layar dengan data. Kalau ada yang berubah, keadaan sebelumnya disimpan untuk undo."""
+    ticks = read_ticks(table)
+    rows = [row for job in jobs for row in job["rows"]]
+    if any(ticks.get(row["no"], row["drop"]) != row["drop"] for row in rows):
+        push_undo(jobs)
+        for row in rows:
+            row["drop"] = ticks.get(row["no"], row["drop"])
+
+
+def push_undo(jobs):
+    for job in jobs:
+        job["undo"] = (job.get("undo") or [])[-49:] + [[dict(row) for row in job["rows"]]]
+
+
+def undo_button(jobs):
+    steps = len(jobs[0].get("undo") or []) if jobs else 0
+    return gr.update(interactive=steps > 0, value=f"Undo ({steps})" if steps else "Undo")
+
+
+def tick_changed(jobs, table):
+    if jobs:
+        remember(jobs, table)
+    return jobs, undo_button(jobs)
+
+
+def undo(jobs, table):
+    """Kembali satu langkah: centang atau pecah baris terakhir."""
+    if jobs:
+        remember(jobs, table)       # centang yang baru saja diklik juga dihitung satu langkah
+    if not jobs or not jobs[0].get("undo"):
+        raise gr.Error("Belum ada yang bisa dibatalkan.")
+    for job in jobs:
+        job["rows"] = job["undo"].pop()
+    return jobs, make_table(jobs), None, "Satu langkah dibatalkan. Klik **Terapkan centang** untuk memperbarui audionya.", \
+        undo_button(jobs)
+
+
 def split_row(jobs, table, number):
     """Pecah satu baris jadi potongan sekitar 1 detik, dipotong di saat paling sepi."""
-    ticks = read_ticks(table) if jobs else {}
+    if jobs:
+        remember(jobs, table)
     for job in jobs or []:
         for k, row in enumerate(job["rows"]):
             if row["no"] != number:
@@ -791,12 +830,12 @@ def split_row(jobs, table, number):
             for a, b in zip(edges, edges[1:]):
                 text = " ".join(w[3] for w in job["words"] if a <= (w[1] + w[2]) / 2 < b)
                 parts.append({"start": a, "end": b, "from": max(a, first), "text": text or "(suara tanpa tulisan)",
-                              "why": "Hasil pecahan, dengarkan", "drop": False})
-            for other in jobs:
-                for x in other["rows"]:
-                    x["drop"] = ticks.get(x["no"], x["drop"])
+                              "why": "Pecahan", "drop": False})
+            for part in parts:
+                part["drop"] = row["drop"]
+            push_undo(jobs)
             job["rows"][k:k + 1] = parts
-            return jobs, make_table(jobs), None, f"Baris {number} dipecah jadi {count}. Klik satu per satu untuk mendengarkan."
+            return jobs, make_table(jobs), None, f"Baris {number} dipecah jadi {count} (baris {number} sampai {number + count - 1}).", undo_button(jobs)
     raise gr.Error("Klik dulu tulisan di baris yang mau dipecah.")
 
 
@@ -833,7 +872,7 @@ def process(path, mode, filters, quality, music_mode, remove_noise, sensitivity,
 def decide(jobs, mode, filters, manual_text, fmt):
     """Tentukan yang disimpan lalu buat audionya. Tidak perlu mendengarkan ulang."""
     for job in jobs:
-        job["rows"] = make_rows(job, filters, mode)
+        job["rows"], job["undo"] = make_rows(job, filters, mode), []
     table = make_table(jobs)
     logs = []
     for job in jobs:
@@ -841,16 +880,16 @@ def decide(jobs, mode, filters, manual_text, fmt):
             logs.append(detection_log(job, mode))
             with open(job["base"] + "_catatan.txt", "w", encoding="utf-8-sig") as f:
                 f.write(logs[-1])
-    return *export(jobs, table, manual_text, fmt), table, "\n\n".join(logs)
+    return *export(jobs, table, manual_text, fmt), table, "\n\n".join(logs), undo_button(jobs)
 
 
 def change_mode(jobs, mode, filters, manual_text, fmt):
     """Ganti pilihan sesudah diproses: hasil langsung dibuat ulang tanpa mendengarkan lagi."""
     if not jobs:
-        return [gr.skip()] * 5
+        return [gr.skip()] * 6
     if mode != MODE_SEMUA and not all(job["words"] for job in jobs):
         gr.Info("Klik Ambil suara lagi untuk memakai pilihan ini.")
-        return [gr.skip()] * 5
+        return [gr.skip()] * 6
     return decide(jobs, mode, filters, manual_text, fmt)
 
 
@@ -972,6 +1011,7 @@ button.secondary {border: 1px solid var(--button-secondary-border-color) !import
 .samping button[role="tab"] {font-size: 16px; font-weight: 600;}
 .samping button[role="tab"].selected {color: var(--primary-700) !important;}
 .dark .samping button[role="tab"].selected {color: var(--primary-300) !important;}
+.cuplikan {min-height: 192px;}
 .lewat {font-size: 14px; color: var(--body-text-color-subdued); padding: 4px 2px;}
 footer {display: none !important;}
 """
@@ -992,6 +1032,24 @@ THEME = gr.themes.Soft(primary_hue="teal", neutral_hue="slate", font=["Segoe UI"
     block_title_text_color="*neutral_800", block_title_text_color_dark="*neutral_100",
     block_label_text_color_dark="*neutral_200", block_label_background_fill_dark="transparent")
 LOOK = {"theme": THEME, "css": CSS}
+# Daftar ditahan di posisinya selama barisnya diperbarui, sampai pengguna menggulir sendiri.
+HOLD = """(...args) => {
+  const areas = () => [...document.querySelectorAll('.daftar *')].filter(
+    e => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 2);
+  const hold = {page: window.scrollY, list: Math.max(0, ...areas().map(e => e.scrollTop)), until: performance.now() + 15000};
+  window.tahanDaftar = hold;
+  const stop = () => { hold.until = 0; };
+  ['wheel', 'touchmove', 'keydown', 'mousedown'].forEach(n => window.addEventListener(n, stop, {once: true, passive: true}));
+  const keep = () => {
+    if (performance.now() > hold.until || window.tahanDaftar !== hold) return;
+    areas().forEach(e => { if (Math.abs(e.scrollTop - hold.list) > 1) e.scrollTop = hold.list; });
+    if (Math.abs(window.scrollY - hold.page) > 1) window.scrollTo(0, hold.page);
+    requestAnimationFrame(keep);
+  };
+  requestAnimationFrame(keep);
+  return args;
+}"""
+RELEASE = "() => { if (window.tahanDaftar) window.tahanDaftar.until = Math.min(window.tahanDaftar.until, performance.now() + 700); }"
 # Gradio 6 menerima tema di launch(), Gradio 5 di Blocks().
 NEW_GRADIO = int(gr.__version__.split(".")[0]) >= 6
 
@@ -1048,21 +1106,23 @@ with gr.Blocks(title="BTECH - Voice Cleaner", **({} if NEW_GRADIO else LOOK)) as
                                     'Yang dicentang ikut ke hasil, yang tidak dicentang dibuang.</div>',
                                     elem_classes="rata")
                     with gr.Column(visible=False) as fixer:
+                        with gr.Row():
+                            split = gr.Button("Pecah baris ini", min_width=120)
+                            back = gr.Button("Undo", interactive=False, min_width=90)
+                            make = gr.Button("Terapkan centang", variant="primary", min_width=150)
+                        picked = gr.Markdown("Klik tulisan di salah satu baris untuk mendengarkan.")
                         table = gr.Dataframe(headers=["Ikut", "No", "Waktu", "Ucapan", "Tanda"],
-                                             datatype=["bool", "number", "str", "str", "str"], type="array",
-                                             interactive=True, wrap=True, max_height=440,
+                                             datatype=["bool", "number", "str", "str", "str"], type="array", elem_classes="daftar",
+                                             interactive=True, wrap=True, max_height=400,
                                              column_widths=["14%", "8%", "15%", "44%", "19%"],
                                              label="Yang dicentang ikut ke hasil. Klik tulisannya untuk mendengarkan")
-                        picked = gr.Markdown("Klik tulisan di salah satu baris untuk mendengarkan.")
-                        snippet = gr.Audio(label="Suara baris yang diklik", interactive=False, autoplay=True)
-                        with gr.Row():
-                            split = gr.Button("Pecah baris ini")
-                            make = gr.Button("Terapkan centang", variant="primary")
+                        snippet = gr.Audio(label="Suara baris yang diklik", interactive=False, autoplay=True,
+                                           elem_classes="cuplikan")
                         with gr.Accordion("Catatan AI", open=False):
                             log_box = gr.Textbox(show_label=False, lines=6, max_lines=14, interactive=False)
     gr.HTML(f'<div class="kaki">Versi {VERSI}. Semua diproses di laptop ini.</div>', elem_classes="rata")
 
-    shown = [preview, download, info, table, log_box]
+    shown = [preview, download, info, table, log_box, back]
     source.change(new_source, [source, jobs], [jobs, go, result, table, fixer, empty, snippet, picked, tabs],
                   show_progress="hidden")
     go.click(lambda: (gr.update(value="Sedang diproses...", interactive=False), gr.update(visible=False),
@@ -1075,7 +1135,13 @@ with gr.Blocks(title="BTECH - Voice Cleaner", **({} if NEW_GRADIO else LOOK)) as
     make.click(export, [jobs, table, manual_text, fmt], [preview, download, info])
     folder.click(open_folder)
     table.select(play_row, jobs, [snippet, chosen, picked], show_progress="hidden")
-    split.click(split_row, [jobs, table, chosen], [jobs, table, chosen, picked])
+    # Satu antrean untuk semua perubahan daftar, supaya urutan undo selalu benar.
+    edit = {"concurrency_id": "daftar", "concurrency_limit": 1, "show_progress": "hidden"}
+    table.input(tick_changed, [jobs, table], [jobs, back], **edit)
+    split.click(split_row, [jobs, table, chosen], [jobs, table, chosen, picked, back], js=HOLD, **edit).then(
+        None, None, None, js=RELEASE)
+    back.click(undo, [jobs, table], [jobs, table, chosen, picked, back], js=HOLD, **edit).then(
+        None, None, None, js=RELEASE)
 
 if __name__ == "__main__":
     demo.launch(inbrowser=True, allowed_paths=[HASIL], **(LOOK if NEW_GRADIO else {}))
