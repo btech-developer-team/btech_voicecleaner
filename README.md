@@ -6,11 +6,17 @@ Butuh Python 3.10 sampai 3.14 (disarankan 3.13). Saat pertama kali dibuka, aplik
 
 ## Mac
 
-Butuh Apple Silicon (M1 ke atas) dan macOS 14 ke atas.
+Mendukung Apple Silicon maupun Intel dengan profil otomatis:
+
+| Perangkat & OS | Python yang dipakai | Catatan |
+|---|---|---|
+| Apple Silicon (M1+) & macOS 14+ | 3.10–3.14 (disarankan 3.13) | Paket terbaru |
+| Apple Silicon (M1+) & macOS 11–13 | 3.10–3.12 (disarankan 3.12) | Profil `requirements-mac-legacy.txt` |
+| Intel (`x86_64`) & macOS 10.15+ | 3.10–3.12 (disarankan 3.12) | Otomatis pin `torch==2.2.2` & `ctranslate2<=4.3.1` |
 
 1. Ambil aplikasinya lewat `git clone` atau ZIP dari GitHub, lalu ekstrak.
 2. Dobel klik `jalankan-mac.command`.
-3. Kalau Python belum ada, halaman unduhannya terbuka sendiri. Pasang Python 3.13, lalu dobel klik lagi.
+3. Kalau Python belum ada, halaman unduhannya terbuka sendiri. Pasang versi Python yang sesuai, lalu dobel klik lagi.
 
 Kalau macOS memblokir file ini, buka **System Settings > Privacy & Security**, klik **Open Anyway**, lalu setujui. Cukup sekali.
 
