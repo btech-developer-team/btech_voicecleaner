@@ -873,6 +873,15 @@ STAGES = (("membaca", 0, 0.02), ("mencari bagian", 0.02, 0.04), ("menyiapkan", 0
           ("mengenali", 0.55, 0.68), ("memeriksa", 0.68, 0.8), ("mendengarkan", 0.8, 1))
 
 
+try:
+    import spaces
+    gpu_task = spaces.GPU(duration=180)
+except Exception:
+    def gpu_task(fn):
+        return fn
+
+
+@gpu_task
 def process(path, mode, filters, quality, music_mode, remove_noise, sensitivity, gap, manual_text, fmt,
             old_jobs, progress=gr.Progress()):
     if not path:
