@@ -1082,6 +1082,7 @@ RELEASE = "() => { if (window.tahanDaftar) window.tahanDaftar.until = Math.min(w
 # Gradio 6 menerima tema di launch(), Gradio 5 di Blocks().
 NEW_GRADIO = int(gr.__version__.split(".")[0]) >= 6
 
+ON_SPACE = bool(os.environ.get("SPACE_ID"))
 with gr.Blocks(title="BTECH - Voice Cleaner", **({} if NEW_GRADIO else LOOK)) as demo:
     jobs = gr.State()
     chosen = gr.State()
@@ -1106,7 +1107,7 @@ with gr.Blocks(title="BTECH - Voice Cleaner", **({} if NEW_GRADIO else LOOK)) as
                 preview = gr.Audio(label="Dengarkan hasilnya", type="filepath", interactive=False)
                 with gr.Row():
                     download = gr.DownloadButton("Unduh hasil", variant="primary")
-                    folder = gr.Button("Buka folder hasil")
+                    folder = gr.Button("Buka folder hasil", visible=not ON_SPACE)
                 gr.HTML('<div class="kaki">Kurang pas? Ganti pilihan di langkah 2, hasilnya langsung dibuat ulang.</div>',
                         elem_classes="rata")
         with gr.Column(min_width=340):
@@ -1173,4 +1174,12 @@ with gr.Blocks(title="BTECH - Voice Cleaner", **({} if NEW_GRADIO else LOOK)) as
         None, None, None, js=RELEASE)
 
 if __name__ == "__main__":
-    demo.launch(inbrowser=True, allowed_paths=[HASIL], **(LOOK if NEW_GRADIO else {}))
+    if ON_SPACE:
+        demo.queue(default_concurrency_limit=1, max_size=10)
+    demo.launch(
+        inbrowser=not ON_SPACE,
+        server_name="0.0.0.0" if ON_SPACE else None,
+        server_port=int(os.environ.get("PORT", 7860)) if ON_SPACE else None,
+        allowed_paths=[HASIL],
+        **(LOOK if NEW_GRADIO else {}),
+    )

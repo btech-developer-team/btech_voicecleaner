@@ -1,3 +1,10 @@
+---
+title: BTech Voice Cleaner
+sdk: gradio
+app_file: app.py
+python_version: "3.11"
+---
+
 # BTech Voice Cleaner
 
 Mengambil suara ucapan dari video atau audio, lalu membersihkan musik, noise, dan jeda. Semua diproses di laptop sendiri.
