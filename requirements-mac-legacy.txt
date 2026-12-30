@@ -4,5 +4,4 @@ imageio-ffmpeg>=0.6,<0.7
 demucs==4.0.1
 torch>=2.2,<2.5
 torchaudio>=2.2,<2.5
-pyrnnoise==0.3.8
 numpy

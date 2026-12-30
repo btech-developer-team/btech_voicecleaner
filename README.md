@@ -14,6 +14,8 @@ Mendukung Apple Silicon maupun Intel dengan profil otomatis:
 | Apple Silicon (M1+) & macOS 11–13 | 3.10–3.12 (disarankan 3.12) | Profil `requirements-mac-legacy.txt` |
 | Intel (`x86_64`) & macOS 10.15+ | 3.10–3.12 (disarankan 3.12) | Otomatis pin `torch==2.2.2` & `ctranslate2<=4.3.1` |
 
+Peredam noise: Apple Silicon dengan macOS 14+ memakai `pyrnnoise`. Mac Intel dan macOS 11–13 memakai filter `arnndn` dari FFmpeg bawaan aplikasi, karena `pyrnnoise` tidak tersedia di sana. Modelnya, `model/sh.rnnn`, berasal dari [GregorR/rnnoise-models](https://github.com/GregorR/rnnoise-models) (somnolent-hogwash).
+
 1. Ambil aplikasinya lewat `git clone` atau ZIP dari GitHub, lalu ekstrak.
 2. Dobel klik `jalankan-mac.command`.
 3. Kalau Python belum ada, halaman unduhannya terbuka sendiri. Pasang versi Python yang sesuai, lalu dobel klik lagi.

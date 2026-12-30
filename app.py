@@ -34,6 +34,7 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 SR = 44100       # kebutuhan Demucs
 SR_VAD = 16000
 SR_OUT = 48000   # kebutuhan RNNoise, sekaligus hasil akhir
+MODEL_NOISE = os.path.join(BASE, "model", "sh.rnnn")   # untuk peredam noise cadangan
 BLOCK = 60       # detik per blok, supaya RAM tidak penuh
 CONTEXT = 2      # detik tambahan di tepi blok agar sambungan halus
 CORES = os.cpu_count() or 4
@@ -100,8 +101,8 @@ class Gagal(Exception):
     pass
 
 
-def run_ffmpeg(args):
-    p = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-y", *args], capture_output=True)
+def run_ffmpeg(args, cwd=None):
+    p = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-y", *args], capture_output=True, cwd=cwd)
     if p.returncode != 0:
         text = p.stderr.decode("utf-8", "replace")
         if "matches no streams" in text:
@@ -574,17 +575,18 @@ def separate(full, clean, speech, music, report):
 
 
 def load_rnnoise():
+    """Pustaka RNNoise, atau None kalau tidak tersedia untuk komputer ini (misalnya Mac Intel)."""
     # Pustakanya dibuka langsung supaya paket pendukung yang tidak dipakai tidak ikut dimuat.
-    folder = os.path.dirname(importlib.util.find_spec("pyrnnoise").origin)
+    spec = importlib.util.find_spec("pyrnnoise")
+    if spec is None:
+        return None
+    folder = os.path.dirname(spec.origin)
     name = {"win32": "rnnoise.dll", "darwin": "librnnoise.dylib"}.get(sys.platform, "librnnoise.so")
     path = os.path.join(folder, name)
     try:
         lib = ctypes.CDLL(path)
-    except OSError as e:
-        raise Gagal(
-            "modul peredam noise (RNNoise) tidak cocok dengan Mac ini. "
-            f"Matikan opsi 'Redam ketikan, klik, dan noise' atau perbarui paket. ({e})"
-        )
+    except OSError:
+        return None
     ptr = ctypes.POINTER(ctypes.c_float)
     lib.rnnoise_create.argtypes, lib.rnnoise_create.restype = [ctypes.c_void_p], ctypes.c_void_p
     lib.rnnoise_destroy.argtypes, lib.rnnoise_destroy.restype = [ctypes.c_void_p], None
@@ -594,10 +596,23 @@ def load_rnnoise():
     return lib
 
 
+def denoise_ffmpeg(path):
+    """Peredam cadangan: filter arnndn (juga berbasis RNNoise) dari FFmpeg bawaan."""
+    size, out = os.path.getsize(path), path + ".redam"
+    raw = ["-f", "s16le", "-ar", str(SR_OUT), "-ac", "1"]
+    # Nama model tanpa folder, karena titik dua dan spasi di path mengacaukan penulisan filter.
+    run_ffmpeg([*raw, "-i", path, "-af", "arnndn=m=" + os.path.basename(MODEL_NOISE), *raw, out],
+               cwd=os.path.dirname(MODEL_NOISE))
+    os.truncate(out, size)    # panjang harus sama persis; kekurangan diisi hening
+    os.replace(out, path)
+
+
 def denoise(path):
     """Redam ketikan, klik, dan noise ruangan, langsung di file mono 48 kHz."""
-    data = np.memmap(path, dtype=np.int16, mode="r+")
     lib = load_rnnoise()
+    if lib is None:
+        return denoise_ffmpeg(path)
+    data = np.memmap(path, dtype=np.int16, mode="r+")
     size = lib.rnnoise_get_frame_size()
     step, warm = size * 100 * 30, size * 100 * 10    # potongan 30 detik, pemanasan 10 detik
 
