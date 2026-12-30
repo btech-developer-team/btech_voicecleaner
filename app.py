@@ -134,15 +134,36 @@ def load_model():
     return _model
 
 
+def has_cuda():
+    try:
+        import torch
+        return torch.cuda.is_available()
+    except Exception:
+        return False
+
+
 def load_whisper(size, workers=1):
-    key = (size, workers)
+    use_cuda = has_cuda()
+    device = "cuda" if use_cuda else "cpu"
+    key = (size, workers, device)
     if key not in _whisper:
         from faster_whisper import WhisperModel
         try:
             _whisper[key] = WhisperModel(
-                size, device="cpu", compute_type="int8", num_workers=workers,
-                cpu_threads=min(8, CORES) if workers == 1 else 2)
+                size,
+                device=device,
+                compute_type="float16" if use_cuda else "int8",
+                num_workers=1 if use_cuda else workers,
+                cpu_threads=min(8, CORES) if workers == 1 else 2,
+            )
         except Exception as e:
+            if use_cuda:
+                cpu_key = (size, workers, "cpu")
+                if cpu_key not in _whisper:
+                    _whisper[cpu_key] = WhisperModel(
+                        size, device="cpu", compute_type="int8", num_workers=workers,
+                        cpu_threads=min(8, CORES) if workers == 1 else 2)
+                return _whisper[cpu_key]
             raise Gagal("model pendengar ucapan gagal diunduh. Pastikan internet aktif, lalu coba lagi. "
                         f"({type(e).__name__}: {e})")
     return _whisper[key]
@@ -524,9 +545,12 @@ def overlap(first, second):
 
 
 def split_vocal(model, wav):
-    """Jalankan Demucs dengan semua inti CPU."""
+    """Jalankan Demucs di GPU (CUDA) kalau tersedia, atau semua inti CPU."""
     import torch
     from demucs.apply import apply_model
+    if torch.cuda.is_available():
+        with torch.inference_mode():
+            return apply_model(model, wav, shifts=0, split=True, overlap=0.1, device="cuda").cpu()
     before = torch.get_num_threads()
     # Beberapa potongan sekaligus lebih cepat daripada satu potongan dengan banyak thread.
     workers = min(3, WORKERS)
@@ -566,7 +590,7 @@ def separate(full, clean, speech, music, report):
             a, b = max(0, i - CONTEXT * SR), min(len(mix), j + CONTEXT * SR)
             wav = torch.from_numpy(mix[a:b].T.astype(np.float32) / 32768)
             mean, std = wav.mean(), wav.std() + 1e-8
-            est = split_vocal(model, ((wav - mean) / std)[None])[0, vocal]
+            est = split_vocal(model, ((wav - mean) / std)[None])[0, vocal].cpu()
             voice = np.clip((est * std + mean).mean(0).numpy()[i - a:j - a], -1, 1) * 32767
             n = min(len(ramp), (j - i) // 2)
             if opens and n:    # peralihan halus dari suara asli
@@ -875,7 +899,7 @@ STAGES = (("membaca", 0, 0.02), ("mencari bagian", 0.02, 0.04), ("menyiapkan", 0
 
 try:
     import spaces
-    gpu_task = spaces.GPU(duration=180)
+    gpu_task = spaces.GPU(duration=300)
 except Exception:
     def gpu_task(fn):
         return fn
@@ -1189,6 +1213,7 @@ if __name__ == "__main__":
         inbrowser=not ON_SPACE,
         server_name="0.0.0.0" if ON_SPACE else None,
         server_port=int(os.environ.get("PORT", 7860)) if ON_SPACE else None,
+        max_file_size="500mb",
         allowed_paths=[HASIL],
         **(LOOK if NEW_GRADIO else {}),
     )
