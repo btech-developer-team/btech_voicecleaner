@@ -24,6 +24,13 @@ shutil.rmtree(TMP, ignore_errors=True)
 os.makedirs(TMP, exist_ok=True)
 os.makedirs(HASIL, exist_ok=True)
 os.environ["GRADIO_TEMP_DIR"] = TMP
+try:
+    import certifi
+    ca = certifi.where()
+    os.environ.setdefault("SSL_CERT_FILE", ca)
+    os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
+except Exception:
+    pass
 
 import gradio as gr
 import imageio_ffmpeg
