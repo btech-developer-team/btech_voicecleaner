@@ -577,7 +577,14 @@ def load_rnnoise():
     # Pustakanya dibuka langsung supaya paket pendukung yang tidak dipakai tidak ikut dimuat.
     folder = os.path.dirname(importlib.util.find_spec("pyrnnoise").origin)
     name = {"win32": "rnnoise.dll", "darwin": "librnnoise.dylib"}.get(sys.platform, "librnnoise.so")
-    lib = ctypes.CDLL(os.path.join(folder, name))
+    path = os.path.join(folder, name)
+    try:
+        lib = ctypes.CDLL(path)
+    except OSError as e:
+        raise Gagal(
+            "modul peredam noise (RNNoise) tidak cocok dengan Mac ini. "
+            f"Matikan opsi 'Redam ketikan, klik, dan noise' atau perbarui paket. ({e})"
+        )
     ptr = ctypes.POINTER(ctypes.c_float)
     lib.rnnoise_create.argtypes, lib.rnnoise_create.restype = [ctypes.c_void_p], ctypes.c_void_p
     lib.rnnoise_destroy.argtypes, lib.rnnoise_destroy.restype = [ctypes.c_void_p], None
