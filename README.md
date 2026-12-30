@@ -1,8 +1,13 @@
 ---
 title: BTech Voice Cleaner
+emoji: 🎙️
+colorFrom: blue
+colorTo: indigo
 sdk: gradio
-app_file: app.py
+sdk_version: "6.34.0"
 python_version: "3.11"
+app_file: app.py
+pinned: false
 ---
 
 # BTech Voice Cleaner
